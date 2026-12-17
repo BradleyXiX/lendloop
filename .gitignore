@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+build/
+
+# Convex
+.convex/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Local n8n persistence
+n8n_data/
+
+# Testing & logs
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
