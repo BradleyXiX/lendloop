@@ -1,0 +1,148 @@
+{
+  "name": "LendLoop Request Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request-event",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-trigger",
+      "name": "Convex Request Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "lendloop-request-event"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst secret = process.env.LENDLOOP_WEBHOOK_SECRET || '';\nif (!secret) {\n  return [{ json: { valid: false, reason: 'missing_secret' } }];\n}\n\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst sigHeader = String(headers['x-lendloop-signature'] || headers['X-LendLoop-Signature'] || '').trim();\nconst tsHeader = String(headers['x-lendloop-timestamp'] || headers['X-LendLoop-Timestamp'] || '').trim();\n\nif (!/^\\d+$/.test(tsHeader)) {\n  return [{ json: { valid: false, reason: 'invalid_timestamp' } }];\n}\n\nconst nowSec = Math.floor(Date.now() / 1000);\nif (Math.abs(nowSec - Number(tsHeader)) > 300) {\n  return [{ json: { valid: false, reason: 'timestamp_out_of_window' } }];\n}\n\nconst rawBody = item.binary?.data\n  ? Buffer.from(item.binary.data.data, 'base64').toString('utf8')\n  : (typeof item.json.rawBody === 'string' ? item.json.rawBody : JSON.stringify(item.json.body || {}));\n\nconst match = /^v1=([0-9a-f]{64})$/i.exec(sigHeader);\nif (!match) {\n  return [{ json: { valid: false, reason: 'invalid_signature_format' } }];\n}\n\nconst expectedHex = crypto\n  .createHmac('sha256', secret)\n  .update(`${tsHeader}.${rawBody}`)\n  .digest('hex');\n\nconst providedBuf = Buffer.from(match[1].toLowerCase(), 'hex');\nconst expectedBuf = Buffer.from(expectedHex.toLowerCase(), 'hex');\nconst valid = providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);\n\nif (!valid) {\n  return [{ json: { valid: false, reason: 'signature_mismatch' } }];\n}\n\nconst payload = item.json.body && typeof item.json.body === 'object' ? item.json.body : JSON.parse(rawBody);\nreturn [{ json: { valid: true, payload } }];"
+      },
+      "id": "verify-hmac",
+      "name": "Verify HMAC Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.valid }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-valid",
+      "name": "Signature Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $json.payload || {};\nconst recipient = p.event === 'request_created' ? p.ownerEmail : p.borrowerEmail;\nconst message = {\n  event: p.event,\n  loanRequestId: p.loanRequestId,\n  toolName: p.toolName,\n  toolCategory: p.toolCategory,\n  dateRange: `${p.startDate} to ${p.endDate}`,\n  status: p.status,\n  recipient,\n  idempotencyKey: p.idempotencyKey,\n  dispatchedAt: new Date().toISOString()\n};\nconsole.log('[LendLoop n8n] Request notification:', JSON.stringify(message));\nreturn [{ json: { ok: true, notification: message } }];"
+      },
+      "id": "dispatch-notification",
+      "name": "Format Minimal Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, event: $json.notification.event }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-ok",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1180, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: 'Unauthorized', reason: $json.reason }) }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "respond-unauthorized",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 400]
+    }
+  ],
+  "connections": {
+    "Convex Request Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC Signature": {
+      "main": [
+        [
+          {
+            "node": "Signature Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature Valid?": {
+      "main": [
+        [
+          {
+            "node": "Format Minimal Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Minimal Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop Error Handler"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

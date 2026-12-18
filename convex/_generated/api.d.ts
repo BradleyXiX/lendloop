@@ -10,7 +10,9 @@
 
 import type { ApiFromModules, FilterApi, FunctionReference } from "convex/server";
 import type * as admin from "../admin.js";
+import type * as automation from "../automation.js";
 import type * as loans from "../loans.js";
+import type * as notifications from "../notifications.js";
 import type * as tools from "../tools.js";
 import type * as users from "../users.js";
 
@@ -24,7 +26,9 @@ import type * as users from "../users.js";
  */
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  automation: typeof automation;
   loans: typeof loans;
+  notifications: typeof notifications;
   tools: typeof tools;
   users: typeof users;
 }>;

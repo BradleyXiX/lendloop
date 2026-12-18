@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { requireUser } from "./lib/auth";
@@ -67,7 +68,7 @@ export const requestBorrow = mutation({
     }
 
     const now = Date.now();
-    return await ctx.db.insert("loanRequests", {
+    const loanRequestId = await ctx.db.insert("loanRequests", {
       toolId: tool._id,
       ownerId: tool.ownerId,
       borrowerId: user._id,
@@ -79,6 +80,17 @@ export const requestBorrow = mutation({
       createdAt: now,
       updatedAt: now,
     });
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.notifications.sendRequestEventWebhook,
+      {
+        loanRequestId,
+        trigger: "request_created",
+      },
+    );
+
+    return loanRequestId;
   },
 });
 
@@ -130,6 +142,15 @@ export const respond = mutation({
         }
       }
 
+      await ctx.scheduler.runAfter(
+        0,
+        internal.notifications.sendRequestEventWebhook,
+        {
+          loanRequestId: loan._id,
+          trigger: "request_approved",
+        },
+      );
+
       return { loanRequestId: loan._id, status: "approved" as const };
     }
 
@@ -137,6 +158,14 @@ export const respond = mutation({
       status: "declined",
       updatedAt: now,
     });
+    await ctx.scheduler.runAfter(
+      0,
+      internal.notifications.sendRequestEventWebhook,
+      {
+        loanRequestId: loan._id,
+        trigger: "request_declined",
+      },
+    );
     return { loanRequestId: loan._id, status: "declined" as const };
   },
 });
@@ -167,6 +196,15 @@ export const markReturned = mutation({
         updatedAt: now,
       });
     }
+
+    await ctx.scheduler.runAfter(
+      0,
+      internal.notifications.sendRequestEventWebhook,
+      {
+        loanRequestId: loan._id,
+        trigger: "loan_returned",
+      },
+    );
 
     return { loanRequestId: loan._id, status: "returned" as const };
   },

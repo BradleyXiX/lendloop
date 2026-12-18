@@ -1,0 +1,44 @@
+{
+  "name": "LendLoop Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Workflow Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst execution = input.execution || {};\nconst workflow = input.workflow || {};\nconst error = execution.error || {};\n\nconst sanitizedAlert = {\n  service: 'lendloop-n8n',\n  workflowId: workflow.id || 'unknown',\n  workflowName: workflow.name || 'unknown',\n  executionId: execution.id || 'unknown',\n  lastNodeExecuted: execution.lastNodeExecuted || 'unknown',\n  errorMessage: String(error.message || 'Unknown workflow error').slice(0, 500),\n  timestamp: new Date().toISOString()\n};\n\nconsole.error('[LendLoop n8n] Workflow failure captured:', JSON.stringify(sanitizedAlert));\nreturn [{ json: sanitizedAlert }];"
+      },
+      "id": "sanitize-error",
+      "name": "Sanitize & Log Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    }
+  ],
+  "connections": {
+    "Workflow Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sanitize & Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
